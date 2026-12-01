@@ -1,0 +1,81 @@
+name: Deploy HyperFrames E2B Template
+
+on:
+  workflow_dispatch:
+    inputs:
+      e2b_access_token:
+        description: 'E2B API key (leave blank to use the repo E2B_API_KEY secret). Access tokens are deprecated and rejected.'
+        required: false
+        type: string
+      template_name:
+        description: 'Template Name'
+        required: true
+        type: string
+        default: 'pipilot-hyperframes'
+      cpu_count:
+        description: 'CPU Cores (video rendering is CPU-bound; Pro plan required for >2)'
+        required: false
+        type: string
+        default: '8'
+      memory_mb:
+        description: 'Memory in MB (Pro plan required for >4096)'
+        required: false
+        type: string
+        default: '8192'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Install E2B CLI
+      # npm -g (not `pnpm add`, which pulls the whole Next.js project + fails on
+      # @e2b/cli@latest + the v2 `template create` surface. E2B retired v1 server-side:
+      # ACCESS_TOKEN is hard-rejected and 2.2.4's `template build` does not read E2B_API_KEY,
+      # so this is the only path that still builds. Matches deploy-v4-template.yml.
+      run: npm install -g @e2b/cli@latest
+
+    - name: Build and deploy HyperFrames E2B template
+      run: |
+        # Strip any non-digits (e.g. a "8,192" thousands separator) and default.
+        NAME="${{ inputs.template_name }}"; NAME="${NAME:-pipilot-hyperframes}"
+        CPU="$(printf '%s' "${{ inputs.cpu_count }}" | tr -cd '0-9')"; CPU="${CPU:-8}"
+        MEM="$(printf '%s' "${{ inputs.memory_mb }}" | tr -cd '0-9')"; MEM="${MEM:-8192}"
+        # Diagnostics: which account + what templates the access token sees.
+        echo "== auth =="; e2b auth info 2>&1 || true
+        echo "== templates =="; e2b template list 2>&1 || true
+        # Idempotent: drop any existing template first so a re-build never 403s
+        # with "alias already used". delete-by-alias can 404 while build-by-alias
+        # still 403s (the alias resolves differently), so ALSO resolve the numeric
+        # template id from the list and delete by that.
+        echo "Removing existing '$NAME' template (if any)..."
+        e2b template delete "$NAME" -y 2>&1 || true
+        # delete-by-alias 404s on this template, so resolve the numeric template id
+        # from the list and delete by that. Strip ANSI color codes first (the CLI
+        # colorizes output; otherwise the id gets a "\e[37m" prefix and 404s too).
+        TID="$(e2b template list 2>/dev/null | sed -r 's/\x1b\[[0-9;]*m//g' | grep -w "$NAME" | grep -oE '\b[a-z0-9]{18,24}\b' | head -1)"
+        if [ -n "$TID" ]; then echo "Also deleting by id: $TID"; e2b template delete "$TID" -y 2>&1 || true; fi
+        echo "Building '$NAME' with ${CPU} vCPU / ${MEM} MB"
+        # The alias can take a moment to free up after the delete above, so a failed
+        # create is retried once behind another delete rather than failing the run.
+        sleep 5
+        if ! e2b template create "$NAME" \
+          --dockerfile e2b-hyperframes.Dockerfile \
+          --cpu-count "$CPU" \
+          --memory-mb "$MEM"; then
+          echo "Build failed — retrying once after another delete + wait (stale-alias propagation)..."
+          e2b template delete "$NAME" -y || true
+          sleep 10
+          e2b template create "$NAME" --dockerfile e2b-hyperframes.Dockerfile --cpu-count "$CPU" --memory-mb "$MEM"
+        fi
+      env:
+        E2B_API_KEY: ${{ inputs.e2b_access_token || secrets.E2B_API_KEY }}
+
