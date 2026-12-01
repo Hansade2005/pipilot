@@ -105,7 +105,7 @@ const ASPECTS = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080
 // NOTE: 'avatar' is TEMPORARILY DISABLED (removed from the advertised kinds) until the talking-
 // presenter/Wav2Lip pipeline is improved — avatarSeg + presenter plumbing stay in generate.mjs so
 // re-enabling is just adding 'avatar' back here. The agent prompt no longer offers avatar scenes.
-const SCENE_KINDS = ['title', 'video', 'still', 'image', 'card', 'canvas', 'design', 'scene3d', 'screencast', 'credits']
+const SCENE_KINDS = ['title', 'video', 'still', 'image', 'card', 'canvas', 'design', 'scene3d', 'screencast', 'avatar', 'credits']
 const AVATAR_POSES = ['corner', 'full', 'bottom-left', 'bottom-right', 'top-left', 'top-right']
 const STILL_SOURCES = ['keyword', 'topic', 'collection', 'id']
 const STEP_ACTIONS = {
