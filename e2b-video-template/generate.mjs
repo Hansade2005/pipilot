@@ -559,15 +559,22 @@ async function makeCover(thumbOut) {
   let html, bgUrl = ''
   if (cov.html) {
     html = canvasHtml({ html: cov.html })
-  } else if (cov.baked && cov.prompt) {
+  }
+  if (!html && cov.baked && cov.prompt) {
     // Fully baked poster: Pollinations (grok) renders the cinematic art AND the title text together.
     // We compose a poster prompt from the art + the real title/subtitle and show it full-bleed (no
-    // HTML overlay). Falls back to a0 (textless) if Pollinations fails.
+    // HTML overlay).
     const posterPrompt = `${cov.prompt}. Cinematic movie-poster composition with the bold title text "${cov.title || SB.title || firstTitle?.title || ''}"${sub ? ` and smaller subtitle "${sub}"` : ''} elegantly integrated, professional typography, high contrast, dramatic lighting`
-    bgUrl = String(pollImageUrl(posterPrompt, 0xC0FFEE)).replace(/'/g, '')
-    html = `<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0a0c12}
+    // Download it first (curl -f): Pollinations answers its free-tier limit with HTTP 402 and a
+    // "Free limit reached" picture, which a hotlinked url() would paint into the video. Inline the
+    // real bytes; if Pollinations refuses, fall through to the regular cover (a0 art + HTML title).
+    let baked = ''
+    try { const fp = curl(pollImageUrl(posterPrompt, 0xC0FFEE), path.join(CACHE, `poster_${hash(posterPrompt)}.img`)); if (fs.statSync(fp).size > 4096) baked = `data:image/jpeg;base64,${fs.readFileSync(fp).toString('base64')}` } catch { baked = '' }
+    bgUrl = baked
+    if (baked) html = `<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0a0c12}
       .bg{position:fixed;inset:0;background:#0a0c12 url('${bgUrl}') center/cover no-repeat}</style><div class="bg"></div>`
-  } else {
+  }
+  if (!html) {
     bgUrl = String(cov.src || cov.image_url || (cov.prompt ? a0ImageUrl(cov.prompt, 0xC0FFEE) : '')).replace(/'/g, '')
     const bg = bgUrl ? `background:#0a0c12 url('${bgUrl}') center/cover no-repeat` : `background:${bgFor(t)}`
     const accent = esc(t.accent)
