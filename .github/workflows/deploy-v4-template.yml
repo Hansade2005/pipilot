@@ -11,7 +11,7 @@ on:
         description: 'Template Name'
         required: true
         type: string
-        default: 'pipilot-v4'
+        default: 'pipilot-v5'
       cpu_count:
         description: 'CPU Cores (default: 2, Pro plan required for >2)'
         required: false
@@ -50,7 +50,7 @@ jobs:
     - name: Build and deploy PiPilot v4 E2B template
       run: |
         # Strip any non-digits (e.g. a "8,192" thousands separator) and default.
-        NAME="${{ inputs.template_name }}"; NAME="${NAME:-pipilot-v4}"
+        NAME="${{ inputs.template_name }}"; NAME="${NAME:-pipilot-v5}"
         CPU="$(printf '%s' "${{ inputs.cpu_count }}" | tr -cd '0-9')"; CPU="${CPU:-2}"
         MEM="$(printf '%s' "${{ inputs.memory_mb }}" | tr -cd '0-9')"; MEM="${MEM:-4096}"
         # Idempotent: drop any existing alias first so a re-create never 403s with
