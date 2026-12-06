@@ -23,7 +23,9 @@
 #
 # The dev server + Host-rewriting proxy (:8080 -> Vite :5173) are started at
 # runtime by builder-src/api/e2b.mjs. This image only provides the environment.
-# Template name: pipilot-v4  (deploy via .github/workflows/deploy-v4-template.yml)
+#   - Power tools: ffmpeg, ImageMagick, Blender 4.5 LTS (headless), gltf-transform, ripgrep,
+#     sqlite3 and more (see POWER TOOLS below)
+# Template name: pipilot-v5  (deploy via .github/workflows/deploy-v4-template.yml, template_name pipilot-v5)
 FROM node:22-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -103,6 +105,32 @@ RUN python3 -m venv /opt/py-venv \
 # follow the resulting symlink chain — silent, total breakage a shallow build-time smoke test
 # (`nubx --version` resolving) never caught. Root cause is generic to nub, not Expo-specific, so
 # reverted here too rather than waiting for the same failure to show up in a web mission.
+
+# POWER TOOLS (2026-12-06). The agent kept telling people it "cannot install or run" things the box
+# can run fine, and every session paid to apt/curl the same tools. Baked in, sized for the 20 GB
+# sandbox disk (this layer set adds about 2 GB; the image was about 4.4 GB used):
+#   - everyday CLI: xz/zip/unzip/bzip2, ripgrep, sqlite3, file, rsync, tree, procps (ps/pgrep)
+#   - media: ffmpeg (video/audio cut, convert, thumbnails), ImageMagick + webp + rsvg (image work),
+#     fonts for renders and screenshots
+#   - 3D: Blender 4.5 LTS headless at /opt/blender (`blender -b --python x.py`: model, animate,
+#     export glTF, render previews) + the X/GL libraries it loads even without a screen,
+#     and gltf-transform (optimize/compress GLB for the web)
+#   - Python venv extras: numpy/matplotlib (charts), opencv-headless (image/video analysis),
+#     trimesh (inspect/convert meshes)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      xz-utils zip unzip bzip2 ripgrep sqlite3 file rsync tree procps less \
+      ffmpeg imagemagick webp librsvg2-bin \
+      fonts-dejavu-core fonts-liberation fonts-noto-color-emoji \
+      libxfixes3 libxi6 libxxf86vm1 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1 \
+      libxrandr2 libxcursor1 libxinerama1 libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://download.blender.org/release/Blender4.5/blender-4.5.17-linux-x64.tar.xz | tar -xJ -C /opt \
+ && mv /opt/blender-4.5.17-linux-x64 /opt/blender \
+ && ln -s /opt/blender/blender /usr/local/bin/blender \
+ && blender -b --factory-startup --python-expr "import bpy; print('[template] blender', bpy.app.version_string)" 2>/dev/null | grep -q "\[template\] blender 4.5" \
+ && echo "[template] blender 4.5 LTS runs headless - ok"
+RUN npm install -g @gltf-transform/cli@4 && npm cache clean --force
+RUN /opt/py-venv/bin/pip install --no-cache-dir matplotlib opencv-python-headless trimesh
 
 # Mission Runner / Crew stream server deps (express, the Claude Agent SDK, zod), baked so
 # api/e2b.mjs's mission_stream setup finds them already installed instead of pnpm-installing on
